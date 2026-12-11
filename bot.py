@@ -1,23 +1,23 @@
 import os
+import asyncio
 import requests
 from flask import Flask
-from aiogram import Bot, Dispatcher, executor, types, executor
-from aiohttp.client import request
+from aiogram import Bot, Dispatcher, F, types
+from aiogram.filters import Command
 from bot_token import TOKEN
 import math
 import aiogram.utils.markdown as fmt
-from weather_app_token import WEATHER_APP_TOKEN 
+from weather_app_token import WEATHER_APP_TOKEN
 import hashlib
-from aiogram import Bot, Dispatcher, executor
 from aiogram.types import InlineQuery, InputTextMessageContent, InlineQueryResultArticle
 
 app = Flask(__name__)
 bot = Bot(TOKEN)
-dp = Dispatcher(bot)
+dp = Dispatcher()
 server = Flask(__name__)
 
 ''' Command Start '''
-@dp.message_handler(commands="start")
+@dp.message(Command("start"))
 async def cmd_start(message: types.Message):
     # get user/chat id
     user_id = message.from_user.id
@@ -27,12 +27,11 @@ async def cmd_start(message: types.Message):
 
 
 def get_keyboard():
-    keyboard = types.ReplyKeyboardMarkup()
-    button = types.KeyboardButton("Share Position", request_location=True, resize_keyboard=True)
-    keyboard.add(button)
+    button = types.KeyboardButton(text="Share Position", request_location=True)
+    keyboard = types.ReplyKeyboardMarkup(keyboard=[[button]], resize_keyboard=True)
     return keyboard
 
-@dp.message_handler(content_types=['location'])
+@dp.message(F.location)
 async def handle_location(message: types.Message):
     lat = message.location.latitude
     lon = message.location.longitude
@@ -82,18 +81,18 @@ async def handle_location(message: types.Message):
         ), parse_mode="HTML"
     )
 
-    
-@dp.message_handler(commands=['location'])
+
+@dp.message(Command("location"))
 async def locate_me(message: types.Message):
     reply = "Click on the the button below to share your location"
     await message.answer(reply, reply_markup=get_keyboard())
 
 
 ''' inline button '''
-@dp.inline_handler()
+@dp.inline_query()
 async def inline_echo(inline_query: InlineQuery):
     text = inline_query.query or 'Please enter your city'
-    input_content = InputTextMessageContent(text)
+    input_content = InputTextMessageContent(message_text=text)
     result_id: str = hashlib.md5(text.encode()).hexdigest()
 
     # send a requests
@@ -114,13 +113,19 @@ async def inline_echo(inline_query: InlineQuery):
 
 
 ''' Get Help '''
-@dp.message_handler(commands="help")
+@dp.message(Command("help"))
 async def get_help(message: types.Message):
     await message.answer("/location — will send your geolocation to show the weather")
 
 
+async def main():
+    # aiogram 3 has no skip_updates: drop pending updates the same way before polling
+    await bot.delete_webhook(drop_pending_updates=True)
+    await dp.start_polling(bot)
+
+
 if __name__ == '__main__':
-    executor.start_polling(dp, skip_updates=True)
+    asyncio.run(main())
     server.debug = True
     server.run(host="0.0.0.0", port=int(os.environ.get('PORT', 5000)))
     server.start_webhook(
